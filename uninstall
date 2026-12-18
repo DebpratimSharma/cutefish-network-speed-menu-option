@@ -3,8 +3,10 @@ set -eu
 app=cutefish-network-speed
 exe=$HOME/.local/bin/$app
 data=${XDG_DATA_HOME:-$HOME/.local/share}
+autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
+rm -f -- "$autostart/$app.desktop"
 if [ -x "$exe" ]; then
     "$exe" --quit || [ "$?" -eq 3 ]
 fi
 rm -f -- "$exe" "$data/applications/$app.desktop" "$data/icons/hicolor/scalable/apps/$app.svg"
-echo "Removed Network Speed."
+echo "Removed Network Speed and its login entry."

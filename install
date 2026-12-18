@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 app=cutefish-network-speed
 bin=$HOME/.local/bin
 data=${XDG_DATA_HOME:-$HOME/.local/share}
+autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
 apps=$data/applications
 icons=$data/icons/hicolor/scalable/apps
 tmp=$(mktemp -d)
@@ -57,9 +58,23 @@ StartupNotify=false
 Categories=Network;Monitor;
 Keywords=Internet;Traffic;Bandwidth;Download;Upload;Speed;
 DESKTOP
+# Login must only start the meter. The menu's --toggle would stop a running one.
+cat > "$tmp/autostart.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Network Speed
+Exec="$exe"
+Icon=$app
+NoDisplay=true
+Terminal=false
+StartupNotify=false
+DESKTOP
 if command -v desktop-file-validate >/dev/null; then
-    desktop-file-validate "$tmp/$app.desktop"
+    desktop-file-validate "$tmp/$app.desktop" "$tmp/autostart.desktop"
 fi
+# Cutefish uses this identifier for its own login items, but older versions
+# of desktop-file-utils do not include it in their desktop registry.
+echo 'OnlyShowIn=Cutefish;' >> "$tmp/autostart.desktop"
 
 # Publish only complete files, even when replacing a running binary.
 put() {
@@ -69,14 +84,15 @@ put() {
         exit 1
     fi
 }
-mkdir -p "$bin" "$apps" "$icons"
+mkdir -p "$bin" "$apps" "$icons" "$autostart"
 put icon.svg "$icons/$app.svg" 644
 put "$tmp/$app" "$bin/$app" 755
 put "$tmp/$app.desktop" "$apps/$app.desktop" 644
+put "$tmp/autostart.desktop" "$autostart/$app.desktop" 644
 if "$bin/$app" --quit; then
     nohup "$bin/$app" </dev/null >/dev/null 2>&1 &
     echo "Restarted Network Speed."
 elif [ "$?" -ne 3 ]; then
     echo "Installed. Relaunch Network Speed to use the new version." >&2
 fi
-echo "Installed. Choose Network Speed in the application menu to show or hide it."
+echo "Network Speed will start at Cutefish login. Use the application menu to show or hide it."
