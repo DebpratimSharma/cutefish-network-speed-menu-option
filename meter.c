@@ -13,6 +13,8 @@
 #include <unistd.h>
 
 #define APP "cutefish-network-speed"
+// Logical pixels. Each reading keeps its own slot as the values change.
+enum { RATE_WIDTH = 76, RATE_GAP = 12, METER_WIDTH = 2 * RATE_WIDTH + RATE_GAP };
 struct glyph {
     unsigned short offset;
     unsigned char w, h;
@@ -61,7 +63,8 @@ static int measure(const char *s)
     return w;
 }
 
-static void text(struct frame *f, int x, int y, const char *s, int span)
+static void text(struct frame *f, int origin, int width, int x, int y,
+                 const char *s, int span)
 {
     for (; *s; ++s) {
         const struct glyph *g = &glyphs[(unsigned char)*s];
@@ -69,9 +72,9 @@ static void text(struct frame *f, int x, int y, const char *s, int span)
             int py = y - g->top + j;
             if (py < 0 || py >= f->h) continue;
             for (int i = 0; i < g->w; ++i) {
-                int px = (x + g->left + i) * f->w / span;
-                if (px >= 0 && px < f->w) {
-                    uint32_t *dest = &f->pixels[py*f->w + px];
+                int px = (x + g->left + i) * width / span;
+                if (px >= 0 && px < width) {
+                    uint32_t *dest = &f->pixels[py*f->w + origin + px];
                     uint32_t src = pixel(masks[g->offset + j*g->w + i]);
                     if (src > *dest) *dest = src;
                 }
@@ -84,15 +87,19 @@ static void text(struct frame *f, int x, int y, const char *s, int span)
 static void paint(struct frame *f)
 {
     memset(f->pixels, 0, f->w * f->h * 4);
-    for (int row = 0; row < 2; ++row) {
-        int y = (2*row + 1)*f->h/4 + 8;
-        int arrow = measure("v");
-        int label = measure(labels[row]);
-        // Compress unusually long rates or narrow slots instead of clipping.
-        int span = arrow + 6 + label;
-        if (span < f->w) span = f->w;
-        text(f, 0, y, row ? "^" : "v", span);
-        text(f, span - 4 - label, y, labels[row], span);
+    const int gap = 2 * RATE_GAP; // The backing buffer is at 2x scale.
+    const int slot = (f->w - gap) / 2;
+    const int baseline = f->h / 2 + 8;
+    if (slot <= 0) return;
+    for (int col = 0; col < 2; ++col) {
+        int origin = col * (slot + gap);
+        const char *arrow = col ? "^" : "v";
+        int label = measure(labels[col]);
+        // Fit each rate independently so long values never eat into the gap.
+        int span = measure(arrow) + 6 + label;
+        if (span < slot) span = slot;
+        text(f, origin, slot, 0, baseline, arrow, span);
+        text(f, origin, slot, span - label, baseline, labels[col], span);
     }
 }
 
@@ -144,7 +151,7 @@ static void configure(void *data, Item *item, uint32_t serial, int h, int limit)
     (void)data;
     if (h <= 0 || h > 512) exit(1);
     height = h;
-    width = limit > 0 && limit < 80 ? limit : 80;
+    width = limit > 0 && limit < METER_WIDTH ? limit : METER_WIDTH;
     cutefish_status_item_v1_ack_configure(item, serial);
     dirty = true;
 }

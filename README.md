@@ -3,11 +3,10 @@
 A small C app that shows two live rates directly in the Cutefish menu bar.
 
 ```text
-↓ 15.3 MB/s
-↑ 23.3 KB/s
+↓ 15.3 MB/s   ↑ 23.3 KB/s
 ```
 
-The top row is download and the bottom row is upload. Each switches independently between decimal KB/s and MB/s (1 KB = 1,000 bytes). The meter follows the menu bar's foreground colour.
+Download is on the left and upload is on the right, with a fixed 12-pixel gap. Each switches independently between decimal KB/s and MB/s (1 KB = 1,000 bytes). The meter follows the menu bar's foreground colour.
 
 ## Install
 
