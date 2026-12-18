@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Wire-compatible subset of Cutefish's status-item v1 protocol.
+     No popup support needed; only the leading requests are used. -->
+<protocol name="cutefish_status_item_v1">
+  <interface name="cutefish_status_item_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="get_status_item">
+      <arg name="id" type="new_id" interface="cutefish_status_item_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+  </interface>
+  <interface name="cutefish_status_item_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="ack_configure"><arg name="serial" type="uint"/></request>
+    <request name="set_identifier"><arg name="identifier" type="string"/></request>
+    <event name="configure">
+      <arg name="serial" type="uint"/>
+      <arg name="height" type="int"/>
+      <arg name="max_width" type="int"/>
+    </event>
+    <event name="appearance">
+      <arg name="appearance" type="uint"/>
+      <arg name="foreground" type="uint"/>
+    </event>
+    <event name="highlight"><arg name="highlighted" type="uint"/></event>
+    <event name="placed">
+      <arg name="x" type="int"/><arg name="y" type="int"/>
+      <arg name="width" type="int"/><arg name="height" type="int"/>
+    </event>
+  </interface>
+</protocol>

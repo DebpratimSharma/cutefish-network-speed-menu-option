@@ -1,0 +1,82 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+app=cutefish-network-speed
+bin=$HOME/.local/bin
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+apps=$data/applications
+icons=$data/icons/hicolor/scalable/apps
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+cc=${CC:-cc}
+command -v "$cc" >/dev/null || { echo "Install gcc and libc6-dev first." >&2; exit 1; }
+
+# Cutefish ships the runtime libraries. If headers are missing, use apt's
+# authenticated packages as temporary build inputs without sudo.
+set --
+scanner=wayland-scanner
+if [ ! -f /usr/include/wayland-client.h ] || ! command -v "$scanner" >/dev/null; then
+    set -- "$@" libwayland-dev libwayland-bin
+    scanner=$tmp/usr/bin/wayland-scanner
+fi
+if [ ! -f /usr/include/freetype2/ft2build.h ]; then
+    set -- "$@" libfreetype-dev
+fi
+if [ "$#" -gt 0 ]; then
+    echo "Fetching temporary build dependencies: $*"
+    (cd "$tmp" && apt-get download "$@" && for deb in ./*.deb; do
+        dpkg-deb --extract "$deb" .
+    done) || { echo "Install $* via apt and retry." >&2; exit 1; }
+fi
+
+font=/usr/share/fonts/opentype/inter/Inter-Medium.otf
+if [ ! -r "$font" ]; then font=$(fc-match -f '%{file}' 'sans:style=Medium'); fi
+"$cc" -std=c11 -Os -Wall -Wextra -I"$tmp/usr/include/freetype2" -I/usr/include/freetype2 \
+    font.c -l:libfreetype.so.6 -o "$tmp/font"
+"$tmp/font" "$font" > "$tmp/glyphs.h"
+"$scanner" client-header status.xml "$tmp/status.h"
+"$scanner" private-code status.xml "$tmp/status.c"
+"$cc" -std=c11 -Os -Wall -Wextra test.c rates.c -o "$tmp/tests"
+"$tmp/tests"
+"$cc" -std=c11 -Os -Wall -Wextra -s -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I"$tmp" -I"$tmp/usr/include" meter.c rates.c "$tmp/status.c" \
+    -l:libwayland-client.so.0 -o "$tmp/$app"
+
+# Exec uses desktop-entry quoting, not a shell. Escape literal field codes.
+exe=$(printf '%s' "$bin/$app" | sed 's/\\/\\\\\\\\/g; s/["`$]/\\\\&/g; s/%/%%/g')
+cat > "$tmp/$app.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Network Speed
+Comment=Show or hide live download and upload speeds in the menu bar
+Exec="$exe" --toggle
+Icon=$app
+Terminal=false
+StartupNotify=false
+Categories=Network;Monitor;
+Keywords=Internet;Traffic;Bandwidth;Download;Upload;Speed;
+DESKTOP
+if command -v desktop-file-validate >/dev/null; then
+    desktop-file-validate "$tmp/$app.desktop"
+fi
+
+# Publish only complete files, even when replacing a running binary.
+put() {
+    stage=$(mktemp "$2.XXXXXX")
+    if ! install -m "$3" "$1" "$stage" || ! mv -fT "$stage" "$2"; then
+        rm -f "$stage"
+        exit 1
+    fi
+}
+mkdir -p "$bin" "$apps" "$icons"
+put icon.svg "$icons/$app.svg" 644
+put "$tmp/$app" "$bin/$app" 755
+put "$tmp/$app.desktop" "$apps/$app.desktop" 644
+if "$bin/$app" --quit; then
+    nohup "$bin/$app" </dev/null >/dev/null 2>&1 &
+    echo "Restarted Network Speed."
+elif [ "$?" -ne 3 ]; then
+    echo "Installed. Relaunch Network Speed to use the new version." >&2
+fi
+echo "Installed. Choose Network Speed in the application menu to show or hide it."

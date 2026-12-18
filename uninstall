@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+app=cutefish-network-speed
+exe=$HOME/.local/bin/$app
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+if [ -x "$exe" ]; then
+    "$exe" --quit || [ "$?" -eq 3 ]
+fi
+rm -f -- "$exe" "$data/applications/$app.desktop" "$data/icons/hicolor/scalable/apps/$app.svg"
+echo "Removed Network Speed."

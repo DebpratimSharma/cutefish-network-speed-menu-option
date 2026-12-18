@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+repo=https://github.com/DebpratimSharma/cutefish-network-speed-menu-option.git
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+git clone --quiet --depth 1 --single-branch --branch main "$repo" "$tmp/source"
+echo "Installing main at $(git -C "$tmp/source" rev-parse --short HEAD)"
+"$tmp/source/install"
