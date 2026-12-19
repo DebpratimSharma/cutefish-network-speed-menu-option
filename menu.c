@@ -1,6 +1,10 @@
 // A grabbing xdg_popup attached to the Cutefish status item.
 #define _GNU_SOURCE
 #include "ui.h"
+#include "menu-protocol.h"
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include "xdg-shell.h"
 #include <errno.h>
 #include <linux/input-event-codes.h>
@@ -11,7 +15,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { W = 154, H = 78, NONE = -1, LOGIN, QUIT };
 static struct wl_compositor *compositor;
 static struct wl_surface *meter, *focus, *popup;
 static struct xdg_wm_base *shell;
@@ -23,8 +26,8 @@ static struct wp_cursor_shape_manager_v1 *shapes;
 static struct wp_cursor_shape_device_v1 *cursor;
 static struct wl_keyboard *keyboard;
 static Item *item;
-static int bar_width, bar_height, selected, pressed;
-static bool dark, ready, redraw, enabled, failed;
+static int bar_width, bar_height;
+static bool dark, ready, redraw, enabled;
 static struct frame buffers[2];
 
 static char *xdg_path(const char *env, const char *fallback, const char *suffix)
@@ -75,54 +78,134 @@ static bool set_autostart(bool on)
     return ok;
 }
 
-// All coordinates below are logical pixels. Use the same 2x buffer as the bar.
-static void rect(struct frame *f, int x, int y, int w, int h, int r, uint32_t color)
+// The toolkit lives in a short-lived child. Only this process owns the
+// Wayland connection. Bound every exchange so a broken helper cannot hang it.
+static int channel = -1;
+static struct MenuInfo info;
+static struct cutefish_surface_blur_v1 *blur;
+
+static bool receive(void *data, size_t bytes)
 {
-    x *= 2; y *= 2; w *= 2; h *= 2; r *= 2;
-    for (int j = 0; j < h; j++) {
-        int dy = j < r ? r-j-1 : j >= h-r ? j-h+r : 0;
-        for (int i = 0; i < w; i++) {
-            int dx = i < r ? r-i-1 : i >= w-r ? i-w+r : 0;
-            if (dx*dx + dy*dy <= r*r)
-                f->pixels[(y+j)*f->w + x+i] = color;
-        }
+    unsigned char *p = data;
+    while (bytes) {
+        ssize_t n = recv(channel, p, bytes, 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        bytes -= n;
+        p += n;
+    }
+    return true;
+}
+
+static bool request(int event, int x, int y)
+{
+    struct Input in = {event, x, y};
+    return send(channel, &in, sizeof in, MSG_NOSIGNAL) == sizeof in;
+}
+
+static void notify(const char *message)
+{
+    if (fork() == 0) {
+        signal(SIGCHLD, SIG_DFL);
+        execlp("notify-send", "notify-send", "-i", APP, "Network Speed", message, (char *)NULL);
+        _exit(1);
     }
 }
 
-static void paint_menu(struct frame *f)
+static void check_updates(void)
 {
-    uint32_t border = dark ? 0xff54545a : 0xffd4d4d8;
-    uint32_t bg = dark ? 0xff29292e : 0xfffafafa;
-    uint32_t fg = dark ? 0xfffafafa : 0xff202026;
-    uint32_t hover = dark ? 0xff43434c : 0xffe5ecfa;
-    memset(f->pixels, 0, f->w*f->h*4);
-    rect(f, 0, 0, W, H, 12, border);
-    rect(f, 1, 1, W-2, H-2, 11, bg);
-    if (selected != NONE) rect(f, 5, 5+36*selected, W-10, 32, 7, hover);
-    rect(f, 13, 39, W-26, 1, 0, border);
-    text(f, 0, f->w, 32, 50, failed ? "Failed" : "Autostart", f->w, fg);
-    text(f, 0, f->w, 32, 122, "Quit", f->w, fg);
-    rect(f, W-44, 13, 30, 16, 8, enabled ? 0xff2672ee : 0xff8d909a);
-    rect(f, W-42 + (enabled ? 14 : 0), 15, 12, 12, 6, 0xffffffff);
+    char *path = xdg_path("XDG_DATA_HOME", ".local/share", APP "/check-updates");
+    if (!path || access(path, X_OK)) {
+        free(path);
+        notify("Update checker missing. Please reinstall Network Speed.");
+        return;
+    }
+    pid_t child = fork();
+    if (child == 0) {
+        signal(SIGCHLD, SIG_DFL);
+        execl(path, path, (char *)NULL);
+        _exit(1);
+    }
+    if (child < 0) notify("Could not start the update check.");
+    free(path);
 }
+
+static bool start_menu(void)
+{
+    char *path = xdg_path("XDG_DATA_HOME", ".local/share", APP "/native-menu");
+    int pair[2];
+    if (!path || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair)) {
+        free(path);
+        return false;
+    }
+    pid_t child = fork();
+    if (child == 0) {
+        signal(SIGCHLD, SIG_DFL);
+        close(pair[0]);
+        if (dup2(pair[1], STDIN_FILENO) < 0) _exit(1);
+        close(pair[1]);
+        execl(path, path, enabled ? "1" : "0", dark ? "1" : "0", (char *)NULL);
+        _exit(1);
+    }
+    free(path);
+    close(pair[1]);
+    channel = pair[0];
+    struct timeval timeout = {.tv_sec = 2};
+    if (child < 0 ||
+        setsockopt(channel, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) ||
+        setsockopt(channel, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout) ||
+        !receive(&info, sizeof info) || info.width < 1 || info.width > 1024 ||
+        info.height < 1 || info.height > 1024) {
+        close(channel);
+        channel = -1;
+        return false;
+    }
+    return true;
+}
+
+static void apply_glass(void)
+{
+    if (!blur) return;
+    // Use the material and corner radius supplied by the toolkit itself.
+    cutefish_surface_blur_v1_set(blur, popup, 0, 0, info.width, info.height, info.radius);
+    cutefish_surface_blur_v1_set_glass(blur, popup);
+    double *m = info.material, *l = info.lighting, *t = info.tint;
+    #define FIX(x) wl_fixed_from_double(x)
+    cutefish_surface_blur_v1_set_glass_material(blur, popup, FIX(m[0]), FIX(m[1]),
+        FIX(m[2]), FIX(m[3]), FIX(m[4]), FIX(m[5]), FIX(m[6]));
+    cutefish_surface_blur_v1_set_glass_lighting(blur, popup, FIX(l[0]), FIX(l[1]),
+        FIX(l[2]), FIX(l[3]), FIX(l[4]), FIX(l[5]));
+    cutefish_surface_blur_v1_set_glass_tint(blur, popup,
+        FIX(t[0]), FIX(t[1]), FIX(t[2]), FIX(t[3]));
+    cutefish_surface_blur_v1_set_glass_saturation(blur, popup, FIX(info.saturation));
+    cutefish_surface_blur_v1_set_glass_rim(blur, popup, FIX(info.rim));
+    #undef FIX
+}
+
+static void dismiss(void);
 
 void menu_draw(void)
 {
     if (!ready || !redraw) return;
     struct frame *f = buffers[0].busy ? &buffers[1] : &buffers[0];
     if (f->busy) return;
-    resize_frame(f, W*2, H*2);
-    paint_menu(f);
+    resize_frame(f, info.width*2, info.height*2);
+    if (!request(DRAW, 0, 0) || !receive(f->pixels, f->w*f->h*4)) {
+        dismiss();
+        return;
+    }
     f->busy = true;
     redraw = false;
     wl_surface_attach(popup, f->buffer, 0, 0);
-    wl_surface_damage(popup, 0, 0, W, H);
+    wl_surface_damage(popup, 0, 0, info.width, info.height);
     wl_surface_commit(popup);
 }
 
 static void dismiss(void)
 {
     if (!popup) return;
+    close(channel);
+    channel = -1;
     if (focus == popup) focus = NULL;
     xdg_popup_destroy(grab);
     xdg_surface_destroy(role);
@@ -139,15 +222,24 @@ static void dismiss(void)
     }
 }
 
-static void activate(int row)
+static void input(int event, int x, int y)
 {
-    if (row == LOGIN && !set_autostart(!enabled)) {
-        enabled = autostart();
-        failed = redraw = true;
+    int action;
+    if (!popup) return;
+    if (!request(event, x, y) || !receive(&action, sizeof action)) {
+        dismiss();
+        return;
+    }
+    if (action == IDLE) return;
+    if (action == REPAINT) {
+        redraw = true;
         return;
     }
     dismiss();
-    if (row == QUIT) exit(0);
+    if (action == LOGIN && !set_autostart(!enabled))
+        notify("Could not change the login setting.");
+    if (action == CHECK) check_updates();
+    if (action == QUIT) exit(0);
 }
 
 static void configured(void *data, struct xdg_surface *s, uint32_t serial)
@@ -172,15 +264,17 @@ static void open_menu(uint32_t serial)
 {
     if (!shell || !bar_height) return;
     enabled = autostart();
-    failed = false;
-    selected = pressed = NONE;
+    if (!start_menu()) {
+        notify("Could not open the Cutefish menu. Please reinstall Network Speed.");
+        return;
+    }
     popup = wl_compositor_create_surface(compositor);
     wl_surface_set_buffer_scale(popup, 2);
     role = xdg_wm_base_get_xdg_surface(shell, popup);
     static const struct xdg_surface_listener setup = {configured};
     xdg_surface_add_listener(role, &setup, NULL);
     struct xdg_positioner *pos = xdg_wm_base_create_positioner(shell);
-    xdg_positioner_set_size(pos, W, H);
+    xdg_positioner_set_size(pos, info.width, info.height);
     xdg_positioner_set_anchor_rect(pos, 0, 0, bar_width, bar_height);
     xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_BOTTOM);
     xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM);
@@ -193,22 +287,8 @@ static void open_menu(uint32_t serial)
     xdg_popup_add_listener(grab, &events, NULL);
     cutefish_status_item_v1_get_popup(item, grab);
     xdg_popup_grab(grab, seat, serial);
+    apply_glass();
     wl_surface_commit(popup);
-}
-
-static void hover_at(wl_fixed_t px, wl_fixed_t py)
-{
-    if (!popup || focus != popup) return;
-    int x = wl_fixed_to_int(px), y = wl_fixed_to_int(py);
-    int row = NONE;
-    if (x >= 5 && x < W-5) {
-        if (y >= 5 && y < 37) row = LOGIN;
-        if (y >= 41 && y < 73) row = QUIT;
-    }
-    if (row != selected) {
-        selected = row;
-        redraw = true;
-    }
 }
 
 static void enter(void *data, struct wl_pointer *p, uint32_t serial,
@@ -219,21 +299,20 @@ static void enter(void *data, struct wl_pointer *p, uint32_t serial,
     if (cursor)
         wp_cursor_shape_device_v1_set_shape(cursor, serial, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT);
     focus = s;
-    hover_at(x, y);
+    if (focus == popup) input(ENTER, wl_fixed_to_int(x), wl_fixed_to_int(y));
 }
 
 static void leave(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *s)
 {
     (void)data; (void)p; (void)serial; (void)s;
+    if (focus == popup) input(LEAVE, 0, 0);
     focus = NULL;
-    selected = pressed = NONE;
-    redraw = true;
 }
 
 static void motion(void *data, struct wl_pointer *p, uint32_t time, wl_fixed_t x, wl_fixed_t y)
 {
     (void)data; (void)p; (void)time;
-    hover_at(x, y);
+    if (focus == popup) input(MOVE, wl_fixed_to_int(x), wl_fixed_to_int(y));
 }
 
 static void button(void *data, struct wl_pointer *p, uint32_t serial,
@@ -244,11 +323,7 @@ static void button(void *data, struct wl_pointer *p, uint32_t serial,
         if (popup) dismiss();
         else if (code == BTN_RIGHT) open_menu(serial);
     } else if (popup && focus == popup && code == BTN_LEFT) {
-        if (state == WL_POINTER_BUTTON_STATE_PRESSED) pressed = selected;
-        else {
-            if (pressed == selected && selected != NONE) activate(selected);
-            pressed = NONE;
-        }
+        input(state == WL_POINTER_BUTTON_STATE_PRESSED ? PRESS : RELEASE, 0, 0);
     }
 }
 
@@ -285,12 +360,7 @@ static void key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time,
 {
     (void)d; (void)k; (void)serial; (void)time;
     if (!popup || state != WL_KEYBOARD_KEY_STATE_PRESSED) return;
-    if (code == KEY_ESC) dismiss();
-    else if (code == KEY_UP || code == KEY_DOWN || code == KEY_TAB) {
-        selected = selected == NONE ? (code == KEY_UP ? QUIT : LOGIN) : 1-selected;
-        redraw = true;
-    } else if ((code == KEY_ENTER || code == KEY_SPACE) && selected != NONE)
-        activate(selected);
+    input(KEY, code, 0);
 }
 
 static void capabilities(void *data, struct wl_seat *s, uint32_t caps)
@@ -339,6 +409,8 @@ void menu_global(struct wl_registry *reg, uint32_t id, const char *name, uint32_
         static const struct xdg_wm_base_listener events = {ping};
         shell = wl_registry_bind(reg, id, &xdg_wm_base_interface, 1);
         xdg_wm_base_add_listener(shell, &events, NULL);
+    } else if (!blur && !strcmp(name, "cutefish_surface_blur_v1")) {
+        blur = wl_registry_bind(reg, id, &cutefish_surface_blur_v1_interface, 1);
     } else if (!shapes && !strcmp(name, "wp_cursor_shape_manager_v1")) {
         shapes = wl_registry_bind(reg, id, &wp_cursor_shape_manager_v1_interface, 1);
     } else if (!seat && !strcmp(name, "wl_seat") && version >= 3) {
@@ -350,6 +422,7 @@ void menu_global(struct wl_registry *reg, uint32_t id, const char *name, uint32_
 
 void menu_bind(struct wl_compositor *c, struct wl_surface *s, Item *i)
 {
+    signal(SIGCHLD, SIG_IGN); // Reap transient menus, checks and notifications.
     compositor = c;
     meter = s;
     item = i;

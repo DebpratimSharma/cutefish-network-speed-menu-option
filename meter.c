@@ -55,7 +55,7 @@ static int measure(const char *s)
     return w;
 }
 
-void text(struct frame *f, int origin, int width, int x, int y,
+static void text(struct frame *f, int origin, int width, int x, int y,
                  const char *s, int span, uint32_t color)
 {
     for (; *s; ++s) {
@@ -68,11 +68,7 @@ void text(struct frame *f, int origin, int width, int x, int y,
                 if (px >= 0 && px < width) {
                     uint32_t *dest = &f->pixels[py*f->w + origin + px];
                     uint32_t src = pixel(masks[g->offset + j*g->w + i], color);
-                    if ((*dest >> 24) == 255) {
-                        // Menu labels are drawn on an opaque background.
-                        unsigned inv = 255 - (src >> 24);
-                        *dest = src + pixel(inv, *dest);
-                    } else if (src > *dest) *dest = src;
+                    if (src > *dest) *dest = src;
                 }
             }
         }

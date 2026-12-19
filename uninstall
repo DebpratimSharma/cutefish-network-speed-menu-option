@@ -5,7 +5,8 @@ exe=$HOME/.local/bin/$app
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
 rm -f -- "$autostart/$app.desktop"
-rm -f -- "$data/$app/autostart.desktop"
+rm -f -- "$data/$app/autostart.desktop" "$data/$app/native-menu" \
+    "$data/$app/check-updates" "$data/$app/revision"
 rmdir -- "$data/$app" 2>/dev/null || :
 if [ -x "$exe" ]; then
     "$exe" --quit || [ "$?" -eq 3 ]

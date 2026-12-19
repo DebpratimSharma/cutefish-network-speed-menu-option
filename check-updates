@@ -1,0 +1,26 @@
+#!/bin/sh
+# Called only on request. Compare revisions without fetching or running code.
+set -eu
+repo=https://github.com/DebpratimSharma/cutefish-network-speed-menu-option.git
+installed=$(cat "$(dirname "$0")/revision" 2>/dev/null || :)
+report() {
+    printf '%s\n' "$1"
+    notify-send --app-name="Network Speed" --icon=cutefish-network-speed "Network Speed" "$1"
+}
+export GIT_TERMINAL_PROMPT=0
+if ! result=$(timeout -k 2 15 git ls-remote --exit-code --refs "$repo" refs/heads/main); then
+    report "Could not reach the GitHub repository. Check your connection and try again."
+    exit 1
+fi
+latest=$(printf '%s\n' "$result" | awk '$2 == "refs/heads/main" {print $1}')
+if ! printf '%s\n' "$latest" | grep -Eq '^[a-f0-9]{40}$'; then
+    report "GitHub returned an unexpected revision. Please try again later."
+    exit 1
+fi
+if [ "$latest" = "$installed" ]; then
+    report "Network Speed is up to date."
+elif [ -z "$installed" ]; then
+    report "This build has no Git revision. Run ./update in the project folder to get the latest version."
+else
+    report "An update is available. Run ./update in the project folder to install it."
+fi

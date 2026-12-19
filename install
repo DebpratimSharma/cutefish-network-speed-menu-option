@@ -12,7 +12,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 cc=${CC:-cc}
+cxx=${CXX:-c++}
 command -v "$cc" >/dev/null || { echo "Install gcc and libc6-dev first." >&2; exit 1; }
+command -v "$cxx" >/dev/null || { echo "Install g++ first." >&2; exit 1; }
+test -f /usr/include/cutefish-toolkit/ui/embedded_window.h || {
+    echo "Install the Cutefish toolkit with embedded window support." >&2; exit 1;
+}
+command -v notify-send >/dev/null || { echo "Install libnotify-bin first." >&2; exit 1; }
 
 # Cutefish ships the runtime libraries. If headers are missing, use apt's
 # authenticated packages as temporary build inputs without sudo.
@@ -51,6 +57,15 @@ if [ ! -r "$font" ]; then font=$(fc-match -f '%{file}' 'sans:style=Medium'); fi
 "$cc" -std=c11 -Os -Wall -Wextra -s -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -I"$tmp" -I"$tmp/usr/include" meter.c menu.c rates.c "$tmp/status.c" "$tmp/xdg-shell.c" \
     -l:libwayland-client.so.0 -o "$tmp/$app"
+"$cxx" -std=c++20 -Os -Wall -Wextra -s -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I/usr/include/cutefish-toolkit -I/usr/include/cutefish-toolkit-base \
+    native-menu.cpp -lcutefish-toolkit -lcutefish-toolkit-base -o "$tmp/native-menu"
+# An exported source directory may not contain Git metadata.
+if [ -e .git ]; then
+    git rev-parse --verify HEAD > "$tmp/revision"
+else
+    : > "$tmp/revision"
+fi
 
 # Exec uses desktop-entry quoting, not a shell. Escape literal field codes.
 exe=$(printf '%s' "$bin/$app" | sed 's/\\/\\\\\\\\/g; s/["`$]/\\\\&/g; s/%/%%/g')
@@ -96,6 +111,9 @@ mkdir -p "$bin" "$apps" "$icons" "$autostart" "$data/$app"
 first_install=false
 if [ ! -e "$bin/$app" ]; then first_install=true; fi
 put icon.svg "$icons/$app.svg" 644
+put "$tmp/native-menu" "$data/$app/native-menu" 755
+put check-updates "$data/$app/check-updates" 755
+put "$tmp/revision" "$data/$app/revision" 644
 put "$tmp/$app" "$bin/$app" 755
 put "$tmp/$app.desktop" "$apps/$app.desktop" 644
 put "$tmp/autostart.desktop" "$template" 644
@@ -109,4 +127,4 @@ if "$bin/$app" --quit; then
 elif [ "$?" -ne 3 ]; then
     echo "Installed. Relaunch Network Speed to use the new version." >&2
 fi
-echo "Installed Network Speed. Right-click the meter to change autostart or quit."
+echo "Installed Network Speed. Right-click to change autostart, check for updates or quit."

@@ -47,4 +47,67 @@
       <arg name="shape" type="uint" enum="shape"/>
     </request>
   </interface>
+  <!-- Cutefish surface blur v1, through the last menu glass request. -->
+  <interface name="cutefish_surface_blur_v1" version="1">
+    <request name="destroy" type="destructor">
+    </request>
+    <request name="set">
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="radius" type="int"/>
+    </request>
+    <request name="unset">
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <request name="set_glass">
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <request name="unset_glass">
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <request name="set_glass_material">
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="blur_sigma" type="fixed"/>
+      <arg name="bevel" type="fixed"/>
+      <arg name="depth" type="fixed"/>
+      <arg name="ior" type="fixed"/>
+      <arg name="profile" type="fixed"/>
+      <arg name="displacement" type="fixed"/>
+      <arg name="chroma" type="fixed"/>
+    </request>
+    <request name="set_glass_lighting">
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="light_angle" type="fixed"/>
+      <arg name="specular_intensity" type="fixed"/>
+      <arg name="shininess" type="fixed"/>
+      <arg name="sheen" type="fixed"/>
+      <arg name="ambient_occlusion" type="fixed"/>
+      <arg name="ambient_occlusion_radius" type="fixed"/>
+    </request>
+    <request name="set_glass_tint">
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="red" type="fixed"/>
+      <arg name="green" type="fixed"/>
+      <arg name="blue" type="fixed"/>
+      <arg name="alpha" type="fixed"/>
+    </request>
+    <request name="set_shape">
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="path" type="array"/>
+    </request>
+    <request name="unset_shape">
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <request name="set_glass_saturation">
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="saturation" type="fixed"/>
+    </request>
+    <request name="set_glass_rim">
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="intensity" type="fixed"/>
+    </request>
+  </interface>
 </protocol>
