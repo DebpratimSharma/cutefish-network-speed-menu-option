@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Wire-compatible subset of Cutefish's status-item v1 protocol.
-     No popup support needed; only the leading requests are used. -->
+<!-- Cutefish status-item v1 wire definitions. -->
 <protocol name="cutefish_status_item_v1">
   <interface name="cutefish_status_item_manager_v1" version="1">
     <request name="destroy" type="destructor"/>
@@ -13,6 +12,8 @@
     <request name="destroy" type="destructor"/>
     <request name="ack_configure"><arg name="serial" type="uint"/></request>
     <request name="set_identifier"><arg name="identifier" type="string"/></request>
+    <request name="set_highlight"><arg name="highlighted" type="uint"/></request>
+    <request name="get_popup"><arg name="popup" type="object" interface="xdg_popup"/></request>
     <event name="configure">
       <arg name="serial" type="uint"/>
       <arg name="height" type="int"/>
@@ -27,5 +28,23 @@
       <arg name="x" type="int"/><arg name="y" type="int"/>
       <arg name="width" type="int"/><arg name="height" type="int"/>
     </event>
+  </interface>
+  <!-- Pointer-only subset of cursor-shape v1. -->
+  <interface name="wp_cursor_shape_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="get_pointer">
+      <arg name="id" type="new_id" interface="wp_cursor_shape_device_v1"/>
+      <arg name="pointer" type="object" interface="wl_pointer"/>
+    </request>
+  </interface>
+  <interface name="wp_cursor_shape_device_v1" version="1">
+    <enum name="shape">
+      <entry name="default" value="1"/>
+    </enum>
+    <request name="destroy" type="destructor"/>
+    <request name="set_shape">
+      <arg name="serial" type="uint"/>
+      <arg name="shape" type="uint" enum="shape"/>
+    </request>
   </interface>
 </protocol>

@@ -13,7 +13,7 @@ int main(int argc, char **argv)
         return 1;
     }
     // Two ASCII placeholders let the renderer use byte strings for both arrows.
-    const char chars[] = "0123456789. MBKs/-^v";
+    const char chars[] = "0123456789. MBKs/-^vAutoraQiFled";
     puts("static const unsigned char masks[] = {");
     unsigned offsets[sizeof chars], offset = 0;
     for (int pass = 0; pass < 2; ++pass) {

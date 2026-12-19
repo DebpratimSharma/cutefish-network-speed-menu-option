@@ -5,6 +5,7 @@ app=cutefish-network-speed
 bin=$HOME/.local/bin
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
+template=$data/$app/autostart.desktop
 apps=$data/applications
 icons=$data/icons/hicolor/scalable/apps
 tmp=$(mktemp -d)
@@ -24,6 +25,11 @@ fi
 if [ ! -f /usr/include/freetype2/ft2build.h ]; then
     set -- "$@" libfreetype-dev
 fi
+shell_xml=/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+if [ ! -r "$shell_xml" ]; then
+    set -- "$@" wayland-protocols
+    shell_xml=$tmp$shell_xml
+fi
 if [ "$#" -gt 0 ]; then
     echo "Fetching temporary build dependencies: $*"
     (cd "$tmp" && apt-get download "$@" && for deb in ./*.deb; do
@@ -38,10 +44,12 @@ if [ ! -r "$font" ]; then font=$(fc-match -f '%{file}' 'sans:style=Medium'); fi
 "$tmp/font" "$font" > "$tmp/glyphs.h"
 "$scanner" client-header status.xml "$tmp/status.h"
 "$scanner" private-code status.xml "$tmp/status.c"
+"$scanner" client-header "$shell_xml" "$tmp/xdg-shell.h"
+"$scanner" private-code "$shell_xml" "$tmp/xdg-shell.c"
 "$cc" -std=c11 -Os -Wall -Wextra test.c rates.c -o "$tmp/tests"
 "$tmp/tests"
 "$cc" -std=c11 -Os -Wall -Wextra -s -ffunction-sections -fdata-sections -Wl,--gc-sections \
-    -I"$tmp" -I"$tmp/usr/include" meter.c rates.c "$tmp/status.c" \
+    -I"$tmp" -I"$tmp/usr/include" meter.c menu.c rates.c "$tmp/status.c" "$tmp/xdg-shell.c" \
     -l:libwayland-client.so.0 -o "$tmp/$app"
 
 # Exec uses desktop-entry quoting, not a shell. Escape literal field codes.
@@ -84,15 +92,21 @@ put() {
         exit 1
     fi
 }
-mkdir -p "$bin" "$apps" "$icons" "$autostart"
+mkdir -p "$bin" "$apps" "$icons" "$autostart" "$data/$app"
+first_install=false
+if [ ! -e "$bin/$app" ]; then first_install=true; fi
 put icon.svg "$icons/$app.svg" 644
 put "$tmp/$app" "$bin/$app" 755
 put "$tmp/$app.desktop" "$apps/$app.desktop" 644
-put "$tmp/autostart.desktop" "$autostart/$app.desktop" 644
+put "$tmp/autostart.desktop" "$template" 644
+# A missing login link on an existing install means autostart was disabled.
+if "$first_install" || [ -e "$autostart/$app.desktop" ] || [ -L "$autostart/$app.desktop" ]; then
+    ln -sfnT "$template" "$autostart/$app.desktop"
+fi
 if "$bin/$app" --quit; then
     nohup "$bin/$app" </dev/null >/dev/null 2>&1 &
     echo "Restarted Network Speed."
 elif [ "$?" -ne 3 ]; then
     echo "Installed. Relaunch Network Speed to use the new version." >&2
 fi
-echo "Network Speed will start at Cutefish login. Use the application menu to show or hide it."
+echo "Installed Network Speed. Right-click the meter to change autostart or quit."

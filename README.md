@@ -18,9 +18,14 @@ cd cutefish-network-speed-menu-option
 ./install
 ```
 
-Network Speed starts automatically when you log in to Cutefish. Choose **Network Speed** in the application menu to show or hide it during the current session. Hiding it stops the process until you launch it again or log back in.
+Choose **Network Speed** in the application menu to show or hide the meter. Right-click either speed to open its menu.
 
-Run the scripts as your normal user. You need Git, a C compiler, libc headers and the standard Cutefish runtime libraries and fonts. On a minimal Debian-based system, install the prerequisites with `sudo apt install git gcc libc6-dev fonts-inter`. If the Wayland or FreeType development files are missing, the installer downloads the packages with apt, extracts them in a temporary directory and removes them after building. For offline builds, have `libwayland-dev`, `libwayland-bin` and `libfreetype-dev` installed beforehand.
+- **Autostart** switches startup at login on or off. The blue switch means on. A new installation starts with autostart enabled. Updates keep your choice.
+- **Quit** closes the meter without changing the autostart setting. Launch **Network Speed** again to bring it back.
+
+Click outside the menu or press Escape to dismiss it. You can also use the arrow keys and Enter to choose an item.
+
+Run the scripts as your normal user. You need Git, a C compiler, libc headers and the standard Cutefish runtime libraries and fonts. On a minimal Debian-based system, install the prerequisites with `sudo apt install git gcc libc6-dev fonts-inter`. If the Wayland or FreeType development files are missing, the installer downloads the packages with apt, extracts them in a temporary directory and removes them after building. For offline builds, have `libwayland-dev`, `libwayland-bin`, `wayland-protocols` and `libfreetype-dev` installed beforehand.
 
 ## Update or remove
 
@@ -28,7 +33,7 @@ Run these from the source directory.
 
 | Command | Action |
 | --- | --- |
-| `./install` | Builds and tests this local copy, installs it for your account and enables startup at login. |
+| `./install` | Builds and tests this local copy, then installs it for your account. Preserves existing autostart preferences. |
 | `./update` | Fetches the latest `main` from this GitHub repository into a temporary directory and runs its installer. Restarts a running meter. Leaves your local source files unchanged. |
 | `./uninstall` | Removes the login entry, stops the meter and deletes its executable, launcher and icon. Keeps the source directory. |
 
@@ -36,7 +41,7 @@ Updates run code from this repository only when you request one. A failed downlo
 
 The executable lives in `~/.local/bin/cutefish-network-speed`. The desktop entry and SVG icon live under `$XDG_DATA_HOME` (normally `~/.local/share`) in `applications` and `icons/hicolor/scalable/apps`.
 
-Both installation and updates write the same login entry at `$XDG_CONFIG_HOME/autostart/cutefish-network-speed.desktop` (normally `~/.config/autostart/cutefish-network-speed.desktop`). It starts the meter only if it is not already running.
+When enabled, `$XDG_CONFIG_HOME/autostart/cutefish-network-speed.desktop` (normally `~/.config/autostart/cutefish-network-speed.desktop`) links to `$XDG_DATA_HOME/cutefish-network-speed/autostart.desktop`. Disabling autostart removes the link. Uninstalling removes both files.
 
 ## How it works
 

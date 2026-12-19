@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 #include "rates.h"
-#include "status.h"
+#include "ui.h"
 #include <errno.h>
 #include <poll.h>
 #include <stdbool.h>
@@ -12,7 +12,6 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#define APP "cutefish-network-speed"
 // Logical pixels. Each reading keeps its own slot as the values change.
 enum { RATE_WIDTH = 76, RATE_GAP = 12, METER_WIDTH = 2 * RATE_WIDTH + RATE_GAP };
 struct glyph {
@@ -22,13 +21,6 @@ struct glyph {
 };
 #include "glyphs.h"
 
-struct frame {
-    struct wl_buffer *buffer;
-    uint32_t *pixels;
-    int w, h;
-    bool busy;
-};
-
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct cutefish_status_item_manager_v1 *manager;
@@ -36,7 +28,7 @@ static struct wl_surface *surface;
 static struct frame frames[2];
 static uint32_t ink = 0xd9000000;
 static int height, width;
-static bool dirty, verbose;
+static bool dirty, verbose, dark_bar;
 static char labels[2][24] = {"-- KB/s", "-- KB/s"};
 
 static void fail(const char *what)
@@ -47,7 +39,7 @@ static void fail(const char *what)
 
 // Both the text masks and the shared buffers use two pixels per logical
 // pixel. Blend the bar's straight-alpha foreground into premultiplied ARGB.
-static uint32_t pixel(unsigned coverage)
+static uint32_t pixel(unsigned coverage, uint32_t ink)
 {
     unsigned a = ((ink >> 24) * coverage + 127) / 255;
     unsigned r = (((ink >> 16) & 255) * a + 127) / 255;
@@ -63,8 +55,8 @@ static int measure(const char *s)
     return w;
 }
 
-static void text(struct frame *f, int origin, int width, int x, int y,
-                 const char *s, int span)
+void text(struct frame *f, int origin, int width, int x, int y,
+                 const char *s, int span, uint32_t color)
 {
     for (; *s; ++s) {
         const struct glyph *g = &glyphs[(unsigned char)*s];
@@ -75,8 +67,12 @@ static void text(struct frame *f, int origin, int width, int x, int y,
                 int px = (x + g->left + i) * width / span;
                 if (px >= 0 && px < width) {
                     uint32_t *dest = &f->pixels[py*f->w + origin + px];
-                    uint32_t src = pixel(masks[g->offset + j*g->w + i]);
-                    if (src > *dest) *dest = src;
+                    uint32_t src = pixel(masks[g->offset + j*g->w + i], color);
+                    if ((*dest >> 24) == 255) {
+                        // Menu labels are drawn on an opaque background.
+                        unsigned inv = 255 - (src >> 24);
+                        *dest = src + pixel(inv, *dest);
+                    } else if (src > *dest) *dest = src;
                 }
             }
         }
@@ -98,8 +94,8 @@ static void paint(struct frame *f)
         // Fit each rate independently so long values never eat into the gap.
         int span = measure(arrow) + 6 + label;
         if (span < slot) span = slot;
-        text(f, origin, slot, 0, baseline, arrow, span);
-        text(f, origin, slot, span - label, baseline, labels[col], span);
+        text(f, origin, slot, 0, baseline, arrow, span, ink);
+        text(f, origin, slot, span - label, baseline, labels[col], span, ink);
     }
 }
 
@@ -109,7 +105,7 @@ static void released(void *data, struct wl_buffer *buffer)
     ((struct frame *)data)->busy = false;
 }
 
-static void resize_frame(struct frame *f, int w, int h)
+void resize_frame(struct frame *f, int w, int h)
 {
     if (f->w == w && f->h == h) return;
     if (f->buffer) {
@@ -145,20 +141,22 @@ static void draw(void)
     wl_surface_commit(surface);
 }
 
-typedef struct cutefish_status_item_v1 Item;
 static void configure(void *data, Item *item, uint32_t serial, int h, int limit)
 {
     (void)data;
     if (h <= 0 || h > 512) exit(1);
     height = h;
     width = limit > 0 && limit < METER_WIDTH ? limit : METER_WIDTH;
+    menu_layout(width, height, dark_bar);
     cutefish_status_item_v1_ack_configure(item, serial);
     dirty = true;
 }
 
 static void appearance(void *data, Item *item, uint32_t dark, uint32_t color)
 {
-    (void)data; (void)item; (void)dark;
+    (void)data; (void)item;
+    dark_bar = dark;
+    menu_layout(width, height, dark_bar);
     ink = color;
     dirty = true;
 }
@@ -184,6 +182,7 @@ static void global(void *data, struct wl_registry *reg, uint32_t id,
         shm = wl_registry_bind(reg, id, &wl_shm_interface, 1);
     else if (!strcmp(name, cutefish_status_item_manager_v1_interface.name))
         manager = wl_registry_bind(reg, id, &cutefish_status_item_manager_v1_interface, 1);
+    else menu_global(reg, id, name, version);
 }
 
 static void removed(void *data, struct wl_registry *reg, uint32_t id)
@@ -253,6 +252,7 @@ int main(int argc, char **argv)
     static const struct cutefish_status_item_v1_listener events =
         {configure, appearance, highlight, placed};
     cutefish_status_item_v1_add_listener(item, &events, NULL);
+    menu_bind(compositor, surface, item);
     cutefish_status_item_v1_set_identifier(item, APP);
     cutefish_status_item_manager_v1_destroy(manager);
 
@@ -264,6 +264,7 @@ int main(int argc, char **argv)
                            {timer, POLLIN, 0}, {server, POLLIN, 0}};
     for (;;) {
         draw();
+        menu_draw();
         fds[0].events = POLLIN;
         if (wl_display_flush(display) < 0) {
             if (errno != EAGAIN) return 1;
