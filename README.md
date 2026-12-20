@@ -1,6 +1,8 @@
 # Network Speed for Cutefish
 
 A lightweight C meter with a native Cutefish C++ context menu.
+<img width="240" height="40" alt="image" src="https://github.com/user-attachments/assets/769b6344-c903-4491-9baa-c7e4c776aef1" />
+
 
 ```text
 ↓ 15.3 MB/s   ↑ 23.3 KB/s
